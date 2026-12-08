@@ -6,81 +6,85 @@
 <title>Account Map</title>
 <!-- Jotform Custom Widget API -->
 <script src="https://js.jotform.com/JotFormCustomWidget.min.js"></script>
+<!-- Leaflet map library (free, no API key) -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
   html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
   body { font-family: Roboto, Inter, -apple-system, "Segoe UI", Arial, sans-serif; }
+
   /* Edge-to-edge strip: no border, no rounded corners */
   #wrap {
     position: relative;
     height: 260px;
-    border: 0;
-    border-radius: 0;
     overflow: hidden;
-    background: #f4f5f7;
+    background: #eef0f2;
   }
-  /* The map is drawn 70px taller and shifted up, so Google's
-     "Open in Maps" card at the top is cut off. The bottom line
-     (Google logo, map data, terms) stays visible, which Google's
-     embed terms require. pointer-events:none makes it a picture:
-     no dragging, and phones scroll past it normally. */
-  #map {
-    display: none;
-    position: absolute; left: 0; top: -70px;
-    width: 100%; height: calc(100% + 70px);
-    border: 0;
-    pointer-events: none;
+  #map { position: absolute; inset: 0; display: none; background: #eef0f2; }
+
+  /* Clean, quiet look: map tiles in soft greyscale so the red pin pops */
+  #map .leaflet-tile-pane { filter: grayscale(1) brightness(1.06) contrast(.92); }
+  /* Decoration only: no dragging, zooming or clicking on the map itself */
+  #map, #map * { cursor: default !important; }
+
+  /* Tiny required credit line, bottom-left */
+  #map .leaflet-control-attribution {
+    font-size: 9px; line-height: 1.4;
+    color: #8a8f9c; background: rgba(255,255,255,.65);
+    padding: 0 4px; margin: 0;
   }
+  #map .leaflet-control-attribution a { color: #8a8f9c; }
+  #map .leaflet-bottom.leaflet-right { right: auto; left: 0; }
+
+  /* Red pin */
+  .pbc-pin { filter: drop-shadow(0 2px 3px rgba(0,0,0,.35)); }
+
   #empty {
     position: absolute; inset: 0;
     display: flex; align-items: center; justify-content: center;
     padding: 16px; text-align: center;
     font-size: 14px; color: #8a8f9c;
   }
-  /* Our button sits over Google's round navigation control */
   #open {
     display: none;
-    position: absolute; right: 8px; bottom: 26px;
+    position: absolute; right: 12px; bottom: 12px; z-index: 1000;
     padding: 8px 14px;
     font-size: 13px; font-weight: 700;
     color: #ffffff; background: #C61D23;
     border-radius: 6px; text-decoration: none;
     box-shadow: 0 1px 4px rgba(0,0,0,.25);
-    z-index: 2;
   }
   #open:hover { background: #a3171c; }
 </style>
 </head>
 <body>
   <div id="wrap">
-    <iframe id="map" title="Account location" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+    <div id="map" aria-label="Account location"></div>
     <div id="empty">The map will appear once the account address is filled in.</div>
     <a id="open" target="_blank" rel="noopener">Open in Google Maps &#8599;&#xFE0E;</a>
   </div>
 
 <script>
 /*
-  Account Map widget for Jotform
-  --------------------------------
-  Shows a Google map of the address typed or prefilled in another field.
+  Account Map widget for Jotform (Leaflet + OpenStreetMap version)
+  ----------------------------------------------------------------
+  Shows a clean, button-free map of the address in another field.
+  The address is turned into map coordinates with OpenStreetMap's free
+  Nominatim service (one lookup per new address, results remembered).
   Widget parameters (set in the form builder):
-    addressField : field ID that holds the address, e.g. 234
-                   (several IDs separated by commas are joined, e.g. 6,234
-                   to search "Account Name, Address")
+    addressField : field ID that holds the address, e.g. 236
     mapHeight    : height in pixels (default 260)
-    zoom         : 1-20 (default 16)
+    zoom         : 1-19 (default 16)
     emptyText    : text shown before there is an address
-    customCSS    : extra CSS for the widget. Style hooks:
-                   #wrap (map box), #map (the map), #empty (placeholder),
-                   #open (Open in Google Maps button)
-  It checks the address field every 1.5 seconds and only reloads the
-  map when the address changes. It submits nothing (static widget).
+    customCSS    : extra CSS. Hooks: #wrap, #map, #empty, #open, .pbc-pin
+  It submits nothing (static widget).
 */
 (function () {
   var wrap = document.getElementById('wrap');
-  var map = document.getElementById('map');
+  var mapEl = document.getElementById('map');
   var empty = document.getElementById('empty');
   var open = document.getElementById('open');
-  var ids = [], zoom = 16, last = null;
+  var ids = [], zoom = 16, last = null, map = null, marker = null, cache = {}, seq = 0;
 
   function setting(name, fallback) {
     try {
@@ -89,13 +93,11 @@
     } catch (e) { return fallback; }
   }
 
-  // Turn whatever the form sends back into one line of text
   function flatten(v) {
     if (v === undefined || v === null) return '';
     if (typeof v === 'object') {
       if ('value' in v) return flatten(v.value);
-      return Object.keys(v).map(function (k) { return flatten(v[k]); })
-        .filter(Boolean).join(', ');
+      return Object.keys(v).map(function (k) { return flatten(v[k]); }).filter(Boolean).join(', ');
     }
     return String(v).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
   }
@@ -109,9 +111,7 @@
         if (item && typeof item === 'object' && ('value' in item)) {
           var id = String(item.selector || item.id || item.qid || ids[i] || '').replace(/[^0-9]/g, '');
           out[id || ids[i]] = flatten(item.value);
-        } else {
-          out[ids[i]] = flatten(item);
-        }
+        } else { out[ids[i]] = flatten(item); }
       });
     } else if (list && typeof list === 'object') {
       Object.keys(list).forEach(function (k) { out[String(k).replace(/[^0-9]/g, '')] = flatten(list[k]); });
@@ -119,29 +119,92 @@
     return out;
   }
 
+  // Address variations to try, most precise first:
+  // without suite/unit, then exactly as typed, then just city/state/ZIP
+  function candidates(addr) {
+    var parts = addr.split(',').map(function (s) { return s.trim(); });
+    var street = parts[0] || '';
+    var clean = street
+      .replace(/\b(STE|SUITE|UNIT|APT|BLDG|SPC|SP|RM|#)\s*[\w-]+$/i, '')
+      .replace(/^(\d+)-?[A-Z]\b/i, '$1')
+      .replace(/\s+/g, ' ').trim();
+    var list = [];
+    if (clean && clean !== street) list.push([clean].concat(parts.slice(1)).join(', '));
+    list.push(addr);
+    if (parts.length > 1) list.push(parts.slice(1).join(', '));
+    return list;
+  }
+
+  function geocode(addr, done) {
+    if (cache[addr]) { done(cache[addr]); return; }
+    var tries = candidates(addr), i = 0;
+    (function next() {
+      if (i >= tries.length) { done(null); return; }
+      var q = tries[i++];
+      fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=us&q=' + encodeURIComponent(q))
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (j && j[0]) { cache[addr] = [parseFloat(j[0].lat), parseFloat(j[0].lon)]; done(cache[addr]); }
+          else setTimeout(next, 1100); // stay under 1 lookup per second
+        })
+        .catch(function () { setTimeout(next, 1100); });
+    })();
+  }
+
+  function pinIcon() {
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="30" height="42" viewBox="0 0 30 42">' +
+      '<path d="M15 0C6.7 0 0 6.6 0 14.8 0 26 15 42 15 42s15-16 15-27.2C30 6.6 23.3 0 15 0z" fill="#C61D23"/>' +
+      '<circle cx="15" cy="15" r="5.5" fill="#fff"/></svg>';
+    return L.divIcon({ className: 'pbc-pin', html: svg, iconSize: [30, 42], iconAnchor: [15, 42] });
+  }
+
+  function ensureMap() {
+    if (map) return;
+    map = L.map(mapEl, {
+      zoomControl: false, attributionControl: true,
+      dragging: false, scrollWheelZoom: false, doubleClickZoom: false,
+      touchZoom: false, boxZoom: false, keyboard: false, tap: false
+    });
+    map.attributionControl.setPrefix(false);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
+    }).addTo(map);
+  }
+
+  function showEmpty(text) {
+    mapEl.style.display = 'none';
+    open.style.display = 'none';
+    if (text) empty.textContent = text;
+    empty.style.display = 'flex';
+  }
+
   function show(address) {
     if (address === last) return;
     last = address;
-    if (!address) {
-      map.style.display = 'none';
-      open.style.display = 'none';
-      empty.style.display = 'flex';
-      return;
-    }
-    var q = encodeURIComponent(address);
-    map.src = 'https://maps.google.com/maps?q=' + q + '&z=' + zoom + '&output=embed';
-    open.href = 'https://www.google.com/maps/search/?api=1&query=' + q;
-    map.style.display = 'block';
-    open.style.display = 'inline-block';
-    empty.style.display = 'none';
+    var mine = ++seq;
+    if (!address) { showEmpty(setting('emptyText', 'The map will appear once the account address is filled in.')); return; }
+    open.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(address);
+    geocode(address, function (pt) {
+      if (mine !== seq) return; // address changed while looking up
+      if (!pt) { showEmpty('Couldn’t find this address on the map.'); open.style.display = 'inline-block'; return; }
+      empty.style.display = 'none';
+      mapEl.style.display = 'block';
+      ensureMap();
+      map.invalidateSize();
+      map.setView(pt, zoom, { animate: false });
+      // nudge the pin a little above center so the button doesn't cover it
+      map.panBy([0, 20], { animate: false });
+      if (marker) marker.setLatLng(pt); else marker = L.marker(pt, { icon: pinIcon(), interactive: false, keyboard: false }).addTo(map);
+      open.style.display = 'inline-block';
+    });
   }
 
   function check() {
     if (!ids.length) return;
     JFCustomWidget.getFieldsValueById(ids, function (res) {
       var vals = readValues(res);
-      var parts = ids.map(function (id) { return vals[id] || ''; }).filter(Boolean);
-      show(parts.join(', '));
+      show(ids.map(function (id) { return vals[id] || ''; }).filter(Boolean).join(', '));
     });
   }
 
@@ -149,23 +212,17 @@
     ids = setting('addressField', '').split(',')
       .map(function (s) { return s.replace(/[^0-9]/g, ''); }).filter(Boolean);
     var h = parseInt(setting('mapHeight', '260'), 10) || 260;
-    zoom = Math.min(20, Math.max(1, parseInt(setting('zoom', '16'), 10) || 16));
+    zoom = Math.min(19, Math.max(1, parseInt(setting('zoom', '16'), 10) || 16));
     empty.textContent = setting('emptyText', empty.textContent);
     if (!ids.length) empty.textContent = 'Map widget: set the address field ID in the widget settings.';
-    // Custom CSS from the widget settings (parameter "customCSS")
-    var css = setting('customCSS', setting('customCss', setting('css', '')));
-    if (css) {
-      var st = document.createElement('style');
-      st.textContent = css;
-      document.head.appendChild(st);
-    }
+    var css = setting('customCSS', '');
+    if (css) { var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st); }
     wrap.style.height = h + 'px';
     JFCustomWidget.requestFrameResize({ height: h });
     check();
     setInterval(check, 1500);
   });
 
-  // Static widget: always valid, nothing to save
   JFCustomWidget.subscribe('submit', function () {
     JFCustomWidget.sendSubmit({ valid: true, value: '' });
   });
