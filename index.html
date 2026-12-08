@@ -13,89 +13,128 @@
   html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
   body { font-family: Roboto, Inter, -apple-system, "Segoe UI", Arial, sans-serif; }
 
-  /* Edge-to-edge strip: no border, no rounded corners */
+  /* Card: text on the left, map fading in on the right */
   #wrap {
     position: relative;
-    height: 260px;
+    height: 170px;
+    box-sizing: border-box;
+    border: 1px solid #e3e5ea;
+    border-radius: 10px;
+    background: #f7f8fa;
     overflow: hidden;
-    background: #eef0f2;
   }
-  #map { position: absolute; inset: 0; display: none; background: #eef0f2; }
-
-  /* Clean, quiet look: map tiles in soft greyscale so the red pin pops */
-  #map .leaflet-tile-pane { filter: grayscale(1) brightness(1.06) contrast(.92); }
-  /* Decoration only: no dragging, zooming or clicking on the map itself */
-  #map, #map * { cursor: default !important; }
-
-  /* Tiny required credit line, bottom-left */
-  #map .leaflet-control-attribution {
-    font-size: 9px; line-height: 1.4;
-    color: #8a8f9c; background: rgba(255,255,255,.65);
-    padding: 0 4px; margin: 0;
+  #info {
+    position: absolute; left: 0; top: 0; bottom: 0; z-index: 3;
+    width: 50%;
+    box-sizing: border-box;
+    padding: 0 12px 0 28px;
+    display: flex; flex-direction: column; justify-content: center; gap: 6px;
   }
-  #map .leaflet-control-attribution a { color: #8a8f9c; }
-  #map .leaflet-bottom.leaflet-right { right: auto; left: 0; }
-
-  /* Red pin */
-  .pbc-pin { filter: drop-shadow(0 2px 3px rgba(0,0,0,.35)); }
-
-  #empty {
-    position: absolute; inset: 0;
-    display: flex; align-items: center; justify-content: center;
-    padding: 16px; text-align: center;
-    font-size: 14px; color: #8a8f9c;
-  }
+  #lbl { font-size: 15px; color: #6c6f80; }
+  #name { font-size: 20px; font-weight: 700; color: #111827; line-height: 1.3; }
+  #name span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #open {
-    display: none;
-    position: absolute; right: 12px; bottom: 12px; z-index: 1000;
-    padding: 8px 14px;
-    font-size: 13px; font-weight: 700;
-    color: #ffffff; background: #C61D23;
-    border-radius: 6px; text-decoration: none;
-    box-shadow: 0 1px 4px rgba(0,0,0,.25);
+    display: inline-flex; align-items: center; gap: 6px; width: max-content;
+    margin-top: 6px;
+    font-size: 15px; color: #1a5fd0; text-decoration: underline; text-underline-offset: 3px;
   }
-  #open:hover { background: #a3171c; }
+  #open:hover { color: #C61D23; }
+  #open svg { width: 15px; height: 15px; }
+
+  /* Map: right ~62% of the card */
+  #map {
+    position: absolute; top: 0; bottom: 0; right: 0; width: 62%; z-index: 1;
+    background: #f7f8fa;
+  }
+  #map .leaflet-tile-pane { filter: grayscale(1) brightness(1.1) contrast(.85); }
+  #map, #map * { cursor: default !important; }
+  /* Soft fade from the card color into the map */
+  #fade {
+    position: absolute; top: 0; bottom: 0; right: 0; width: 62%; z-index: 2;
+    pointer-events: none;
+    background: linear-gradient(to right, #f7f8fa 0%, rgba(247,248,250,.85) 18%, rgba(247,248,250,0) 50%);
+  }
+  /* Credit line as a small pill, bottom-right (required by the map data license) */
+  #map .leaflet-control-attribution {
+    margin: 0 8px 8px 0; padding: 2px 8px;
+    font-size: 11px; line-height: 1.4; color: #4b5060;
+    background: rgba(255,255,255,.9); border-radius: 6px;
+  }
+  #map .leaflet-control-attribution a { color: #4b5060; text-decoration: none; }
+
+  .pbc-pin { filter: drop-shadow(0 2px 3px rgba(0,0,0,.3)); }
+
+  /* Message in the map area when the address can't be found */
+  #empty {
+    position: absolute; top: 0; bottom: 0; right: 0; width: 50%; z-index: 1;
+    display: none; align-items: center; justify-content: center;
+    padding: 12px; box-sizing: border-box; text-align: center;
+    font-size: 13px; color: #8a8f9c;
+  }
+
+  /* Narrow phones: text on top of a lighter map */
+  @media (max-width: 420px) {
+    #info { width: 64%; padding-left: 18px; }
+    #name { font-size: 17px; }
+    #map, #fade { width: 70%; }
+  }
 </style>
 </head>
 <body>
   <div id="wrap">
-    <div id="map" aria-label="Account location"></div>
-    <div id="empty">The map will appear once the account address is filled in.</div>
-    <a id="open" target="_blank" rel="noopener">Open in Google Maps &#8599;&#xFE0E;</a>
+    <div id="map" aria-hidden="true"></div>
+    <div id="fade"></div>
+    <div id="empty"></div>
+    <div id="info">
+      <div id="lbl">Account Location</div>
+      <div id="name"></div>
+      <a id="open" target="_blank" rel="noopener">Google Maps
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4 10 14"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
+      </a>
+    </div>
   </div>
 
 <script>
 /*
-  Account Map widget for Jotform (Leaflet + OpenStreetMap version)
-  ----------------------------------------------------------------
-  Shows a clean, button-free map of the address in another field.
-  The address is turned into map coordinates with OpenStreetMap's free
-  Nominatim service (one lookup per new address, results remembered).
+  Account Map widget for Jotform (Leaflet + OpenStreetMap)
+  --------------------------------------------------------
+  Compact card: label, account address and a Google Maps link on the left,
+  a soft grey map with a red pin fading in on the right.
   Widget parameters (set in the form builder):
-    addressField : field ID that holds the address, e.g. 236
-    mapHeight    : height in pixels (default 260)
-    zoom         : 1-19 (default 16)
-    emptyText    : text shown if there is no address and no default
-    defaultAddress : address shown while the field is empty
-                   (default: 401 N Del Norte Blvd, Oxnard, CA 93030;
-                   type none to show the empty box instead)
-    customCSS    : extra CSS. Hooks: #wrap, #map, #empty, #open, .pbc-pin
+    addressField   : field ID that holds the address (e.g. 236)
+    nameField      : field ID of the account name, used to sharpen the
+                     Google Maps search (default 6)
+    mapHeight      : card height in pixels (default 170)
+    zoom           : 1-19 (default 16)
+    defaultAddress : shown while the address field is empty
+                     (default 401 N Del Norte Blvd, Oxnard, CA 93030;
+                     type none to show nothing until an account is found)
+    defaultName    : name shown with the default address
+                     (default Pacific Beverage Company)
+    customCSS      : extra CSS. Hooks: #wrap, #info, #lbl, #name (address
+                     lines), #name span, #open,
+                     #map, #fade, #empty, .pbc-pin
+  Addresses are turned into map points with OpenStreetMap's free
+  Nominatim service (one lookup per new address, results remembered).
   It submits nothing (static widget).
 */
 (function () {
-  var wrap = document.getElementById('wrap');
   var mapEl = document.getElementById('map');
+  var wrap = document.getElementById('wrap');
   var empty = document.getElementById('empty');
+  var lbl = document.getElementById('lbl');
+  var nameEl = document.getElementById('name');
   var open = document.getElementById('open');
-  var ids = [], zoom = 16, last = null, map = null, marker = null, seq = 0;
-  // Shown when the address field is empty: Pacific Beverage, Oxnard
+
   var DEFAULT_ADDRESS = '401 N Del Norte Blvd, Oxnard, CA 93030';
-  var defaultAddress = DEFAULT_ADDRESS;
-  // Branch locations, saved so they appear instantly and in the right spot
+  var addrIds = [], nameId = '6', zoom = 16, last = null, map = null, marker = null, seq = 0;
+  var defaultAddress = DEFAULT_ADDRESS, defaultName = 'Pacific Beverage Company';
+  // Branch warehouses, saved so they appear instantly and in the right spot
   var cache = {
-    '401 N Del Norte Blvd, Oxnard, CA 93030': [34.2043992, -119.1286104],
-    '900 Fairway Dr, Santa Maria, CA 93455': [34.9128509, -120.4495859]
+    '401 n del norte blvd, oxnard, ca 93030': [34.2043992, -119.1286104],
+    '900 fairway dr, santa maria, ca 93455': [34.9128509, -120.4495859]
   };
+  function key(a) { return String(a).toLowerCase().replace(/\s+/g, ' ').trim(); }
 
   function setting(name, fallback) {
     try {
@@ -113,7 +152,7 @@
     return String(v).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
   }
 
-  function readValues(res) {
+  function readValues(res, ids) {
     var out = {};
     var list = (res && (res.data || res.fields || res.values || res.value)) || [];
     if (typeof list === 'string') { try { list = JSON.parse(list); } catch (e) { list = []; } }
@@ -130,8 +169,7 @@
     return out;
   }
 
-  // Address variations to try, most precise first:
-  // without suite/unit, then exactly as typed, then just city/state/ZIP
+  // Address variations to try, most precise first
   function candidates(addr) {
     var parts = addr.split(',').map(function (s) { return s.trim(); });
     var street = parts[0] || '';
@@ -147,8 +185,8 @@
   }
 
   function geocode(addr, done) {
-    var key = Object.keys(cache).filter(function (k) { return k.toLowerCase().replace(/\s+/g, ' ') === addr.toLowerCase().replace(/\s+/g, ' ').trim(); })[0];
-    if (key) { done(cache[key]); return; }
+    var k = key(addr);
+    if (cache[k]) { done(cache[k]); return; }
     var tries = candidates(addr), i = 0;
     (function next() {
       if (i >= tries.length) { done(null); return; }
@@ -156,7 +194,7 @@
       fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=us&q=' + encodeURIComponent(q))
         .then(function (r) { return r.json(); })
         .then(function (j) {
-          if (j && j[0]) { cache[addr] = [parseFloat(j[0].lat), parseFloat(j[0].lon)]; done(cache[addr]); }
+          if (j && j[0]) { cache[k] = [parseFloat(j[0].lat), parseFloat(j[0].lon)]; done(cache[k]); }
           else setTimeout(next, 1100); // stay under 1 lookup per second
         })
         .catch(function () { setTimeout(next, 1100); });
@@ -184,56 +222,96 @@
     }).addTo(map);
   }
 
-  function showEmpty(text) {
-    mapEl.style.display = 'none';
-    open.style.display = 'none';
-    if (text) empty.textContent = text;
-    empty.style.display = 'flex';
+  // "1500 LOS ANGELES AVE, VENTURA, CA 93004" -> "1500 Los Angeles Ave" / "Ventura, CA 93004"
+  function titleCase(s) {
+    return s.toLowerCase().replace(/[a-z][a-z']*/g, function (w, i, all) {
+      var prev = all.charAt(i - 1);
+      if (/[0-9-]/.test(prev)) return w.toUpperCase();        // 2840-A, 12B
+      if (w.length === 1) return w.toUpperCase();               // N, E, S, W
+      return w.charAt(0).toUpperCase() + w.slice(1);
+    });
+  }
+  function setLines(address) {
+    nameEl.textContent = '';
+    if (!address) return;
+    var parts = address.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+    var line1 = titleCase(parts[0] || '');
+    var rest = parts.slice(1).map(function (p) {
+      // keep the state code and ZIP as-is ("CA 93004")
+      return /^[A-Za-z]{2}(\s+\d{5}(-\d{4})?)?$/.test(p) ? p.toUpperCase() : titleCase(p);
+    }).join(', ');
+    [line1, rest].forEach(function (txt) {
+      if (!txt) return;
+      var s = document.createElement('span'); s.textContent = txt; nameEl.appendChild(s);
+    });
   }
 
-  function show(address) {
-    if (address === last) return;
-    last = address;
+  function show(address, name) {
+    var isDefault = !address;
+    if (isDefault) { address = defaultAddress; name = defaultName; }
+    var sig = address + '|' + name;
+    if (sig === last) return;
+    last = sig;
     var mine = ++seq;
-    if (!address) address = defaultAddress; // empty field: show the warehouse
-    if (!address) { showEmpty(setting('emptyText', 'The map will appear once the account address is filled in.')); return; }
-    open.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(address);
+
+    lbl.textContent = isDefault ? 'Warehouse' : 'Account Location';
+    setLines(address);
+    if (!address) {               // no account yet and no default
+      open.style.display = 'none';
+      mapEl.style.display = 'none';
+      empty.style.display = 'none';
+      nameEl.textContent = setting('emptyText', 'Look up an account to see its location.');
+      return;
+    }
+    open.style.display = 'inline-flex';
+    open.href = 'https://www.google.com/maps/search/?api=1&query=' +
+      encodeURIComponent((name && !isDefault ? name + ', ' : '') + address);
+
     geocode(address, function (pt) {
       if (mine !== seq) return; // address changed while looking up
-      if (!pt) { showEmpty('Couldn’t find this address on the map.'); open.style.display = 'inline-block'; return; }
+      if (!pt) {
+        mapEl.style.display = 'none';
+        empty.textContent = 'Couldn’t place this address on the map.';
+        empty.style.display = 'flex';
+        return;
+      }
       empty.style.display = 'none';
       mapEl.style.display = 'block';
       ensureMap();
       map.invalidateSize();
       map.setView(pt, zoom, { animate: false });
-      // nudge the pin a little above center so the button doesn't cover it
-      map.panBy([0, 20], { animate: false });
-      if (marker) marker.setLatLng(pt); else marker = L.marker(pt, { icon: pinIcon(), interactive: false, keyboard: false }).addTo(map);
-      open.style.display = 'inline-block';
+      // put the pin right of the fade (62% across the map, 72% on phones)
+      var w = mapEl.clientWidth, frac = window.innerWidth <= 420 ? 0.72 : 0.62;
+      map.panBy([Math.round((0.5 - frac) * w), -14], { animate: false });
+      if (marker) marker.setLatLng(pt);
+      else marker = L.marker(pt, { icon: pinIcon(), interactive: false, keyboard: false }).addTo(map);
     });
   }
 
   function check() {
-    if (!ids.length) return;
+    if (!addrIds.length) return;
+    var ids = addrIds.concat(nameId ? [nameId] : []);
     JFCustomWidget.getFieldsValueById(ids, function (res) {
-      var vals = readValues(res);
-      show(ids.map(function (id) { return vals[id] || ''; }).filter(Boolean).join(', '));
+      var vals = readValues(res, ids);
+      var address = addrIds.map(function (id) { return vals[id] || ''; }).filter(Boolean).join(', ');
+      show(address, nameId ? (vals[nameId] || '') : '');
     });
   }
 
   JFCustomWidget.subscribe('ready', function () {
-    ids = setting('addressField', '').split(',')
+    addrIds = setting('addressField', '').split(',')
       .map(function (s) { return s.replace(/[^0-9]/g, ''); }).filter(Boolean);
-    var h = parseInt(setting('mapHeight', '260'), 10) || 260;
+    nameId = setting('nameField', '6').replace(/[^0-9]/g, '');
+    var h = parseInt(setting('mapHeight', '170'), 10) || 170;
     zoom = Math.min(19, Math.max(1, parseInt(setting('zoom', '16'), 10) || 16));
-    empty.textContent = setting('emptyText', empty.textContent);
     var d = setting('defaultAddress', DEFAULT_ADDRESS).trim();
     defaultAddress = /^none$/i.test(d) ? '' : d;
-    if (!ids.length) empty.textContent = 'Map widget: set the address field ID in the widget settings.';
+    defaultName = setting('defaultName', defaultName);
     var css = setting('customCSS', '');
     if (css) { var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st); }
     wrap.style.height = h + 'px';
     JFCustomWidget.requestFrameResize({ height: h });
+    if (!addrIds.length) { nameEl.textContent = 'Set the address field ID in the widget settings.'; open.style.display = 'none'; return; }
     check();
     setInterval(check, 1500);
   });
