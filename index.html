@@ -9,29 +9,43 @@
 <style>
   html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
   body { font-family: Roboto, Inter, -apple-system, "Segoe UI", Arial, sans-serif; }
+  /* Edge-to-edge strip: no border, no rounded corners */
   #wrap {
     position: relative;
     height: 260px;
-    border: 1px solid #d9dce3;
-    border-radius: 8px;
+    border: 0;
+    border-radius: 0;
     overflow: hidden;
     background: #f4f5f7;
   }
-  #map { display: none; width: 100%; height: 100%; border: 0; }
+  /* The map is drawn 70px taller and shifted up, so Google's
+     "Open in Maps" card at the top is cut off. The bottom line
+     (Google logo, map data, terms) stays visible, which Google's
+     embed terms require. pointer-events:none makes it a picture:
+     no dragging, and phones scroll past it normally. */
+  #map {
+    display: none;
+    position: absolute; left: 0; top: -70px;
+    width: 100%; height: calc(100% + 70px);
+    border: 0;
+    pointer-events: none;
+  }
   #empty {
     position: absolute; inset: 0;
     display: flex; align-items: center; justify-content: center;
     padding: 16px; text-align: center;
     font-size: 14px; color: #8a8f9c;
   }
+  /* Our button sits over Google's round navigation control */
   #open {
     display: none;
-    position: absolute; right: 10px; bottom: 10px;
-    padding: 6px 12px;
+    position: absolute; right: 8px; bottom: 26px;
+    padding: 8px 14px;
     font-size: 13px; font-weight: 700;
     color: #ffffff; background: #C61D23;
     border-radius: 6px; text-decoration: none;
     box-shadow: 0 1px 4px rgba(0,0,0,.25);
+    z-index: 2;
   }
   #open:hover { background: #a3171c; }
 </style>
@@ -55,6 +69,9 @@
     mapHeight    : height in pixels (default 260)
     zoom         : 1-20 (default 16)
     emptyText    : text shown before there is an address
+    customCSS    : extra CSS for the widget. Style hooks:
+                   #wrap (map box), #map (the map), #empty (placeholder),
+                   #open (Open in Google Maps button)
   It checks the address field every 1.5 seconds and only reloads the
   map when the address changes. It submits nothing (static widget).
 */
@@ -135,8 +152,15 @@
     zoom = Math.min(20, Math.max(1, parseInt(setting('zoom', '16'), 10) || 16));
     empty.textContent = setting('emptyText', empty.textContent);
     if (!ids.length) empty.textContent = 'Map widget: set the address field ID in the widget settings.';
+    // Custom CSS from the widget settings (parameter "customCSS")
+    var css = setting('customCSS', setting('customCss', setting('css', '')));
+    if (css) {
+      var st = document.createElement('style');
+      st.textContent = css;
+      document.head.appendChild(st);
+    }
     wrap.style.height = h + 'px';
-    JFCustomWidget.requestFrameResize({ height: h + 2 });
+    JFCustomWidget.requestFrameResize({ height: h });
     check();
     setInterval(check, 1500);
   });
