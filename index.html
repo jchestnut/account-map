@@ -75,7 +75,10 @@
     addressField : field ID that holds the address, e.g. 236
     mapHeight    : height in pixels (default 260)
     zoom         : 1-19 (default 16)
-    emptyText    : text shown before there is an address
+    emptyText    : text shown if there is no address and no default
+    defaultAddress : address shown while the field is empty
+                   (default: 401 N Del Norte Blvd, Oxnard, CA 93030;
+                   type none to show the empty box instead)
     customCSS    : extra CSS. Hooks: #wrap, #map, #empty, #open, .pbc-pin
   It submits nothing (static widget).
 */
@@ -84,7 +87,15 @@
   var mapEl = document.getElementById('map');
   var empty = document.getElementById('empty');
   var open = document.getElementById('open');
-  var ids = [], zoom = 16, last = null, map = null, marker = null, cache = {}, seq = 0;
+  var ids = [], zoom = 16, last = null, map = null, marker = null, seq = 0;
+  // Shown when the address field is empty: Pacific Beverage, Oxnard
+  var DEFAULT_ADDRESS = '401 N Del Norte Blvd, Oxnard, CA 93030';
+  var defaultAddress = DEFAULT_ADDRESS;
+  // Branch locations, saved so they appear instantly and in the right spot
+  var cache = {
+    '401 N Del Norte Blvd, Oxnard, CA 93030': [34.2043992, -119.1286104],
+    '900 Fairway Dr, Santa Maria, CA 93455': [34.9128509, -120.4495859]
+  };
 
   function setting(name, fallback) {
     try {
@@ -136,7 +147,8 @@
   }
 
   function geocode(addr, done) {
-    if (cache[addr]) { done(cache[addr]); return; }
+    var key = Object.keys(cache).filter(function (k) { return k.toLowerCase().replace(/\s+/g, ' ') === addr.toLowerCase().replace(/\s+/g, ' ').trim(); })[0];
+    if (key) { done(cache[key]); return; }
     var tries = candidates(addr), i = 0;
     (function next() {
       if (i >= tries.length) { done(null); return; }
@@ -183,6 +195,7 @@
     if (address === last) return;
     last = address;
     var mine = ++seq;
+    if (!address) address = defaultAddress; // empty field: show the warehouse
     if (!address) { showEmpty(setting('emptyText', 'The map will appear once the account address is filled in.')); return; }
     open.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(address);
     geocode(address, function (pt) {
@@ -214,6 +227,8 @@
     var h = parseInt(setting('mapHeight', '260'), 10) || 260;
     zoom = Math.min(19, Math.max(1, parseInt(setting('zoom', '16'), 10) || 16));
     empty.textContent = setting('emptyText', empty.textContent);
+    var d = setting('defaultAddress', DEFAULT_ADDRESS).trim();
+    defaultAddress = /^none$/i.test(d) ? '' : d;
     if (!ids.length) empty.textContent = 'Map widget: set the address field ID in the widget settings.';
     var css = setting('customCSS', '');
     if (css) { var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st); }
